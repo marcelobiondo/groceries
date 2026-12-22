@@ -20,6 +20,8 @@ const summarySQL=`SELECT l.id,l.name,l.recurring,l.created_at,m.role,
  (SELECT COUNT(*) FROM items WHERE checked=1 AND purchase_id=COALESCE((SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NULL),(SELECT id FROM purchases WHERE list_id=l.id ORDER BY finished_at DESC,id DESC LIMIT 1))) checked
  FROM lists l JOIN members m ON m.list_id=l.id WHERE m.email=?`;
 const purchaseSQL=`SELECT p.id,p.started_at,p.finished_at,COUNT(i.id) total,COALESCE(SUM(i.checked),0) checked FROM purchases p LEFT JOIN items i ON i.purchase_id=p.id WHERE p.list_id=? GROUP BY p.id ORDER BY p.started_at DESC,p.id DESC`;
+// Unpositioned items (including legacy and newly added items) append in creation order.
+const itemOrder='pos.position IS NULL,pos.position,i.created_at,i.id';
 const now=()=>new Date().toISOString();
 export async function handleApi(req:Request,env:Env,identity:Identity):Promise<Response>{
  const db=env.DB,who=identity.email;
@@ -48,7 +50,7 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
    const requested=url.searchParams.get('purchase'),purchase=requested?purchases.find(p=>p.id===requested):purchases.find(p=>!p.finished_at)||purchases[0];
    if(requested&&!purchase)return reject(404,'Compra não encontrada.');
    const members=(await st('SELECT email,role FROM members WHERE list_id=? ORDER BY role DESC,email',id).all<Member>()).results;
-   const items=purchase?(await st('SELECT id,name,quantity,unit,checked,checked_by FROM items WHERE purchase_id=? ORDER BY created_at,id',purchase.id).all<Item>()).results:[];
+   const items=purchase?(await st('SELECT i.id,i.name,i.quantity,i.unit,i.checked,i.checked_by FROM items i LEFT JOIN item_positions pos ON pos.item_id=i.id WHERE i.purchase_id=? ORDER BY '+itemOrder,purchase.id).all<Item>()).results:[];
    return json({list,purchases,members,purchase:purchase??null,items});
   }
   if(parts.length===3&&method==='PATCH'){
@@ -66,10 +68,10 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
    if(!list.recurring)fail(409,'Ative a recorrência para iniciar outra compra.');
    const v=await body(req),selected=v.itemIds??[];if(!Array.isArray(selected)||selected.length>1000||selected.some(x=>typeof x!=='string')||new Set(selected).size!==selected.length)return fail(400,'Seleção inválida.');
    const pid=crypto.randomUUID(),last=list.last_id;
-   const previous=last?(await st('SELECT id,name,quantity,unit FROM items WHERE purchase_id=? AND checked=1',last).all<Item>()).results:[];
+   const previous=last?(await st('SELECT i.id,i.name,i.quantity,i.unit FROM items i LEFT JOIN item_positions pos ON pos.item_id=i.id WHERE i.purchase_id=? AND i.checked=1 ORDER BY '+itemOrder,last).all<Item>()).results:[];
    const chosen=previous.filter(i=>(selected as string[]).includes(i.id));
    if(chosen.length!==selected.length)fail(400,'Selecione itens da última compra.');
-   try{await db.batch([st('INSERT INTO purchases(id,list_id) SELECT ?,l.id FROM lists l JOIN members m ON m.list_id=l.id WHERE l.id=? AND m.email=? AND l.recurring=1',pid,id,who),...chosen.map(i=>st('INSERT INTO items(id,purchase_id,name,quantity,unit) VALUES(?,?,?,?,?)',crypto.randomUUID(),pid,i.name,i.quantity,i.unit))]);}catch{return reject(409,'Não foi possível iniciar outra compra. Atualize a lista.')}
+   try{await db.batch([st('INSERT INTO purchases(id,list_id) SELECT ?,l.id FROM lists l JOIN members m ON m.list_id=l.id WHERE l.id=? AND m.email=? AND l.recurring=1',pid,id,who),...chosen.flatMap((i,index)=>{const itemId=crypto.randomUUID();return [st('INSERT INTO items(id,purchase_id,name,quantity,unit) VALUES(?,?,?,?,?)',itemId,pid,i.name,i.quantity,i.unit),st('INSERT INTO item_positions(item_id,position) VALUES(?,?)',itemId,index)]})]);}catch{return reject(409,'Não foi possível iniciar outra compra. Atualize a lista.')}
    return json({id:pid},201);
   }
   if(parts[3]!=='purchases'||!parts[4])return reject(404,'Não encontrado.');
@@ -81,6 +83,27 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
   if(parts.length===6&&method==='POST'){
    const v=itemInput(await body(req));const itemId=crypto.randomUUID();
    await changed(st('INSERT INTO items(id,purchase_id,name,quantity,unit) SELECT ?,?,?,?,? WHERE '+activeGuard,itemId,pid,v.name,v.quantity,v.unit,pid,id,who));return json({id:itemId},201);
+  }
+  if(parts.length===7&&parts[6]==='order'&&method==='PATCH'){
+   const v=await body(req),expected=v.expectedIds,desired=v.itemIds;
+   const validIds=(ids:unknown):ids is string[]=>Array.isArray(ids)&&ids.length>0&&ids.length<=1000&&ids.every(x=>typeof x==='string'&&x.length<=64)&&new Set(ids).size===ids.length;
+   if(!validIds(expected)||!validIds(desired)||expected.length!==desired.length||desired.some(x=>!expected.includes(x)))return fail(400,'Ordem de itens inválida.');
+   // One atomic write: reject stale orders, foreign items, checked-item moves,
+   // finished purchases and users whose membership was removed mid-request.
+   const q=`WITH current_order AS (
+     SELECT i.id,i.checked,ROW_NUMBER() OVER (ORDER BY ${itemOrder})-1 AS idx
+     FROM items i LEFT JOIN item_positions pos ON pos.item_id=i.id WHERE i.purchase_id=?
+    ), expected AS (SELECT CAST(key AS INTEGER) idx,value id FROM json_each(?)),
+    desired AS (SELECT CAST(key AS INTEGER) idx,value id FROM json_each(?))
+    INSERT INTO item_positions(item_id,position)
+    SELECT d.id,d.idx FROM desired d WHERE
+      (SELECT COUNT(*) FROM current_order)=(SELECT COUNT(*) FROM expected)
+      AND NOT EXISTS(SELECT 1 FROM current_order c LEFT JOIN expected e ON e.idx=c.idx WHERE e.id IS NULL OR e.id<>c.id)
+      AND NOT EXISTS(SELECT 1 FROM current_order c JOIN desired d ON d.idx=c.idx WHERE c.checked=1 AND d.id<>c.id)
+      AND ${activeGuard}
+    ON CONFLICT(item_id) DO UPDATE SET position=excluded.position`;
+   await changed(st(q,pid,JSON.stringify(expected),JSON.stringify(desired),pid,id,who));
+   return json({ok:true});
   }
   if(parts.length===7&&method==='PATCH'){
    const v=await body(req),iid=parts[6];

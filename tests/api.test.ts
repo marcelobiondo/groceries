@@ -6,7 +6,7 @@ import {adapter} from './sqlite-adapter.ts';
 import {handleApi} from '../worker/api.ts';
 const owner={email:'a@example.test',displayName:'A'},guest={email:'b@example.test',displayName:'B'},stranger={email:'c@example.test',displayName:'C'};
 test('shared recurring purchase lifecycle, authorization and immutable history',async()=>{
- const sql=new DatabaseSync(':memory:');sql.exec(readFileSync('migrations/0001_initial.sql','utf8'));const env={DB:adapter(sql)};
+ const sql=new DatabaseSync(':memory:');sql.exec(readFileSync('migrations/0001_initial.sql','utf8'));sql.exec(readFileSync('migrations/0002_item_positions.sql','utf8'));const env={DB:adapter(sql)};
  async function call(path:string,method='GET',data?:unknown,person=owner,status=200){const r=await handleApi(new Request('https://groceries.example.test/api/'+path,{method,headers:data===undefined?{}:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env,person);const v=await r.json();assert.equal(r.status,status,JSON.stringify(v));return v}
  const {id}=await call('lists','POST',{name:'Mercado',recurring:true},owner,201);
  const l='lists/'+id;let d=await call(l);const pid=d.purchase.id,p=l+'/purchases/'+pid;
@@ -24,4 +24,44 @@ test('shared recurring purchase lifecycle, authorization and immutable history',
  await call(l+'/purchases','POST',{itemIds:[]},owner,409);
  await call(l+'/members','DELETE',{email:guest.email});await call(l,'GET',undefined,guest,404);
  await call(l,'DELETE');await call(l,'GET',undefined,owner,404);assert.equal(sql.prepare('SELECT COUNT(*) n FROM items').get()?.n,0);
+});
+
+test('participants can reorder pending items; stale, foreign and checked-item changes are rejected',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ for(const file of ['0001_initial.sql','0002_item_positions.sql'])sql.exec(readFileSync('migrations/'+file,'utf8'));
+ const env={DB:adapter(sql)};
+ async function call(path:string,method='GET',data?:unknown,person=owner,status=200){
+  const r=await handleApi(new Request('https://groceries.example.test/api/'+path,{method,headers:data===undefined?{}:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env,person);
+  const v=await r.json();assert.equal(r.status,status,JSON.stringify(v));return v;
+ }
+ const {id}=await call('lists','POST',{name:'Mercado',recurring:true},owner,201),base='lists/'+id;
+ await call(base+'/members','POST',{email:guest.email});
+ const pid=(await call(base)).purchase.id,p=base+'/purchases/'+pid,items=p+'/items';
+ for(const name of ['Maçã','Leite','Arroz'])await call(items,'POST',{name,quantity:1,unit:'un'},owner,201);
+ const original=(await call(base)).items.map((i:any)=>i.id),reversed=[...original].reverse();
+ await call(items+'/order','PATCH',{expectedIds:original,itemIds:reversed},stranger,404);
+ await call(items+'/order','PATCH',{expectedIds:original,itemIds:reversed},guest);
+ assert.deepEqual((await call(base)).items.map((i:any)=>i.id),reversed);
+ await call(items+'/order','PATCH',{expectedIds:original,itemIds:original},owner,409);
+ await call(items+'/order','PATCH',{expectedIds:reversed,itemIds:[reversed[0],reversed[1],'foreign']},owner,400);
+ await call(items+'/'+reversed[0],'PATCH',{checked:true},guest);
+ await call(items+'/order','PATCH',{expectedIds:reversed,itemIds:original},owner,409);
+ const reordered=[reversed[0],reversed[2],reversed[1]];
+ await call(items+'/order','PATCH',{expectedIds:reversed,itemIds:reordered},owner);
+ const added=await call(items,'POST',{name:'Feijão',quantity:1,unit:'un'},guest,201);
+ const ordered=[...reordered,added.id];
+ assert.deepEqual((await call(base)).items.map((i:any)=>i.id),ordered);
+ await call(items+'/order','PATCH',{expectedIds:reordered,itemIds:reversed},guest,409);
+ // Unchecking and checking never destroys the stored position.
+ await call(items+'/'+reversed[0],'PATCH',{checked:false},guest);
+ assert.deepEqual((await call(base)).items.map((i:any)=>i.id),ordered);
+ for(const item of ordered)await call(items+'/'+item,'PATCH',{checked:true},owner);
+ const names=(await call(base)).items.map((i:any)=>i.name);
+ await call(p+'/finish','POST',undefined,owner);
+ await call(items+'/order','PATCH',{expectedIds:ordered,itemIds:[...ordered].reverse()},owner,409);
+ await call(base+'/purchases','POST',{itemIds:[...ordered].reverse()},owner,201);
+ assert.deepEqual((await call(base)).items.map((i:any)=>i.name),names);
+ assert.deepEqual((await call(base+'?purchase='+pid)).items.map((i:any)=>i.id),ordered);
+ await call(base,'DELETE',undefined,owner);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM item_positions').get()?.n,0);
 });

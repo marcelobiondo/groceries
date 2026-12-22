@@ -8,6 +8,7 @@ import {handleApi} from './worker/api.ts';
 export default defineConfig({resolve:{alias:{'~@ibm/plex':resolve('node_modules/@ibm/plex')}},plugins:[{name:'groceries-local-api',configureServer(server){
  mkdirSync('.local',{recursive:true});const sqlite=new DatabaseSync('.local/groceries.sqlite');
  if(!sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lists'").get())sqlite.exec(readFileSync('migrations/0001_initial.sql','utf8'));
+ sqlite.exec(readFileSync('migrations/0002_item_positions.sql','utf8'));
  const env={DB:adapter(sqlite)};
  server.middlewares.use(async(req,res,next)=>{
   if(!req.url?.startsWith('/api/'))return next();

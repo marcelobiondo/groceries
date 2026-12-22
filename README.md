@@ -17,3 +17,6 @@ npm run storybook
 4. Testar login, criação, compartilhamento e instalação no celular. API falha fechada se Access não estiver configurado. Nenhuma credencial é versionada. Opcionalmente, configure o segredo `PROFILE_NAMES` com um objeto JSON de e-mails autenticados e nomes de exibição (ex.: `{"pessoa@example.test":"Pessoa"}`). A configuração não altera permissões.
 ## Sobre compartilhamento
 Adicione o e-mail do convidado e envie o link. O convite não envia um e-mail por si só; o convidado precisa passar pela política Access. Somente participantes têm acesso às listas. Sincronização em primeiro plano a cada 5 segundos. O service worker não armazena dados privados ou habilita alterações offline.
+
+## Ordenação manual
+Antes da publicação da ordenação, aplique `migrations/0002_item_positions.sql` no D1 (migração idempotente). Itens existentes mantêm a ordem original; novos itens entram no final. A ordem dos participantes é sincronizada e preservada ao repetir compras.
