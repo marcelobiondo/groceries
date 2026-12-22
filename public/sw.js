@@ -1,5 +1,5 @@
 // No private list data is cached. A fresh authenticated connection is required.
-const CACHE='groceries-static-v1';
+const CACHE='groceries-static-v2';
 self.addEventListener('install',event=>{event.waitUntil(self.skipWaiting())});
 self.addEventListener('activate',event=>{event.waitUntil((async()=>{for(const c of await caches.keys())if(c.startsWith('groceries-static-')&&c!==CACHE)await caches.delete(c);await self.clients.claim()})())});
 self.addEventListener('fetch',event=>{const u=new URL(event.request.url);if(event.request.method!=='GET'||u.origin!==location.origin||u.pathname.startsWith('/api/'))return;
