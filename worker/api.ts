@@ -1,7 +1,7 @@
 import {UNITS,type Identity,type ListSummary,type Purchase,type Item,type Member} from '../src/model.ts';
 export interface Statement {bind(...args:unknown[]):Statement; first<T=Record<string,unknown>>():Promise<T|null>;all<T=Record<string,unknown>>():Promise<{results:T[]}>;run():Promise<{meta:{changes?:number}}> }
 export interface Database {prepare(sql:string):Statement;batch(statements:Statement[]):Promise<unknown[]>}
-export type Env={DB:Database;ACCESS_TEAM_DOMAIN?:string;ACCESS_AUD?:string;ASSETS?:{fetch(req:Request):Promise<Response>}};
+export type Env={DB:Database;ACCESS_TEAM_DOMAIN?:string;ACCESS_AUD?:string;PROFILE_NAMES?:string;ASSETS?:{fetch(req:Request):Promise<Response>}};
 class HttpError extends Error {status:number;constructor(status:number,message:string){super(message);this.status=status}}
 const fail=(status:number,message:string):never=>{throw new HttpError(status,message)};
 export const json=(data:unknown,status=200)=>Response.json(data,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
