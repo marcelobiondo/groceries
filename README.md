@@ -1,5 +1,19 @@
 # Groceries
-
-Lista de compras pessoal e compartilhada, com recorrência e histórico.
-
-MVP em desenvolvimento: React, Carbon, Cloudflare Workers e D1.
+Compras simples, juntos. PWA React/TypeScript + Carbon, Worker e D1.
+## Desenvolvimento
+Node.js 22.13+ (Node 22+ com node:sqlite), npm ci, npm run dev. Vite inicia uma API local isolada com SQLite e usuário fictício, sem credenciais nem conexão de produção.
+```sh
+npm ci
+npm run dev
+npm test
+npm run typecheck
+npm run build
+npm run storybook
+```
+## Deploy Cloudflare
+1. Criar D1 **groceries-db**. Preencher `database_id` em wrangler.jsonc ou usar provisionamento automático do Wrangler e registrar o UUID gerado. Nunca usar workout-db.
+2. Criar app Access self-hosted para groceries.marcelobiondo.com.br, com OTP de e-mail e política para pessoas autorizadas. Configure `ACCESS_TEAM_DOMAIN` (URL https do time) e `ACCESS_AUD` (AUD exclusivo do app) no Worker. Não reutilize AUD do Workout. O Worker verifica JWT e associa permissões de cada lista ao e-mail verificado.
+3. Aplicar migração: `npx wrangler d1 migrations apply groceries-db --remote`. Build: `npm run build`; deploy: `npm run deploy`. O custom domain está declarado no Wrangler. Para Git integration: build `npm run build`, deploy `npm run deploy`; aplicar migração antes do primeiro uso.
+4. Testar login, criação, compartilhamento e instalação no celular. API falha fechada se Access não estiver configurado. Nenhuma credencial é versionada.
+## Sobre compartilhamento
+Adicione o e-mail do convidado e envie o link. O convite não envia um e-mail por si só; o convidado precisa passar pela política Access. Somente participantes têm acesso às listas. Sincronização em primeiro plano a cada 5 segundos. O service worker não armazena dados privados ou habilita alterações offline.

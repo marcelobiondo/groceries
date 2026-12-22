@@ -1,0 +1,11 @@
+export type Identity={email:string;displayName:string};
+export type ListSummary={id:string;name:string;recurring:number;role:'owner'|'member';members:number;active_id:string|null;last_id:string|null;total:number;checked:number;created_at:string};
+export type Purchase={id:string;started_at:string;finished_at:string|null;total:number;checked:number};
+export type Item={id:string;name:string;quantity:number;unit:string;checked:number;checked_by:string|null};
+export type Member={email:string;role:'owner'|'member'};
+export type Detail={list:ListSummary;members:Member[];purchases:Purchase[];purchase:Purchase|null;items:Item[]};
+export const UNITS=['un','kg','g','L','ml','pct','cx','dz'] as const;
+export const unitLabels:Record<string,string>={un:'un.',kg:'kg',g:'g',L:'L',ml:'ml',pct:'pacote(s)',cx:'caixa(s)',dz:'dúzia(s)'};
+export function progress(checked:number,total:number){return total?Math.round(100*checked/total):0}
+export function quantityLabel(i:Pick<Item,'quantity'|'unit'>){return i.quantity.toLocaleString('pt-BR')+' '+(unitLabels[i.unit]||i.unit)}
+export function dateLabel(d:string){return new Intl.DateTimeFormat('pt-BR',{day:'numeric',month:'short',year:'numeric'}).format(new Date(d))}
