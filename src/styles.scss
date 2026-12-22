@@ -54,8 +54,19 @@ h3{font-size:20px;font-weight:500;line-height:1.25}
 .items-panel,.summary-panel,.history-panel{padding:18px;background:var(--groceries-shell-surface);border:1px solid var(--groceries-shell-border);border-radius:12px}
 .item-group-title{display:flex;justify-content:space-between;color:var(--cds-text-secondary);font-size:13px;font-weight:500;margin-top:18px;padding:8px 0}
 .item-row{display:flex;align-items:center;gap:8px;min-height:74px;border-top:1px solid var(--groceries-shell-border);padding:8px 0}
-.item-row .cds--form-item{flex:1;min-width:0}.item-row .cds--checkbox-wrapper{width:100%}
-.item-row .cds--checkbox-label{width:100%;min-height:48px;align-items:center}
+/* Carbon anchors its checkbox pseudo-elements to the first line of text.
+   Shopping rows have a stacked name + quantity and centered action icons. */
+.item-row > .cds--form-item.cds--checkbox-wrapper{flex:1;min-width:0;width:100%;margin-block:0}
+.item-row .cds--checkbox-label{width:100%;min-height:48px;align-items:center;padding-block:0}
+.item-row .cds--checkbox-label-text{min-width:0}
+.item-row .cds--checkbox-label::before{
+  inset-block-start:calc(50% - .5rem);
+  margin-block:0;
+}
+.item-row .cds--checkbox-label::after{
+  inset-block-start:calc(50% - .28125rem);
+}
+.item-row .cds--checkbox:indeterminate + .cds--checkbox-label::after{inset-block-start:50%}
 .item-label{display:flex;flex-direction:column;gap:5px;padding:0 4px;overflow-wrap:anywhere}
 .item-label strong{font-size:17px;font-weight:500;line-height:1.35}
 .item-label small,.member-row small,.history-row small{font-size:13px;color:var(--cds-text-secondary);display:block;margin-top:4px}
