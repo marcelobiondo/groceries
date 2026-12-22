@@ -1,5 +1,5 @@
 export type Identity={email:string;displayName:string};
-export type ListSummary={id:string;name:string;recurring:number;role:'owner'|'member';members:number;active_id:string|null;last_id:string|null;total:number;checked:number;created_at:string};
+export type ListSummary={id:string;name:string;recurring:number;role:'owner'|'member';members:number;active_id:string|null;last_id:string|null;last_total:number;last_checked:number;total:number;checked:number;created_at:string};
 export type Purchase={id:string;started_at:string;finished_at:string|null;total:number;checked:number};
 export type Item={id:string;name:string;quantity:number;unit:string;checked:number;checked_by:string|null};
 export type Member={email:string;role:'owner'|'member'};

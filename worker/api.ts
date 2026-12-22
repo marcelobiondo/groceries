@@ -14,6 +14,8 @@ const summarySQL=`SELECT l.id,l.name,l.recurring,l.created_at,m.role,
  (SELECT COUNT(*) FROM members WHERE list_id=l.id) members,
  (SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NULL) active_id,
  (SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1) last_id,
+ (SELECT COUNT(*) FROM items WHERE purchase_id=(SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1)) last_total,
+ (SELECT COUNT(*) FROM items WHERE checked=1 AND purchase_id=(SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1)) last_checked,
  (SELECT COUNT(*) FROM items WHERE purchase_id=COALESCE((SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NULL),(SELECT id FROM purchases WHERE list_id=l.id ORDER BY finished_at DESC,id DESC LIMIT 1))) total,
  (SELECT COUNT(*) FROM items WHERE checked=1 AND purchase_id=COALESCE((SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NULL),(SELECT id FROM purchases WHERE list_id=l.id ORDER BY finished_at DESC,id DESC LIMIT 1))) checked
  FROM lists l JOIN members m ON m.list_id=l.id WHERE m.email=?`;

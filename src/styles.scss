@@ -10,7 +10,7 @@ button{color:inherit}
 .brand-button{padding:0}
 .brand{display:flex;gap:8px;align-items:center;font-size:24px;letter-spacing:-1.5px;font-weight:650;white-space:nowrap}
 .brand-mark{width:37px;height:37px;display:grid;place-items:center;color:var(--groceries-on-accent);background:var(--groceries-accent);border-radius:10px}
-.brand-dot{color:var(--groceries-accent)}
+.brand-mark img{border-radius:10px;display:block}.brand-dot{color:var(--groceries-accent)}
 .desktop-nav{display:none}
 .icon-action{padding:0;width:44px;height:44px;display:grid;place-items:center;border-radius:8px;flex-shrink:0}
 .icon-action:hover,.history-row:hover{background:var(--cds-layer-hover-01)}
