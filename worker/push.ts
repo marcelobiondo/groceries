@@ -65,7 +65,7 @@ export async function sendPush(sub:Subscription,keys:Vapid,message:PushMessage,o
   const subscription={endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth},expirationTime:null};
   const signed=await vapidHeaders(subscription,{subject:options.origin,...keys});
   body=new Uint8Array(await encryptNotification(subscription,new TextEncoder().encode(JSON.stringify(message)),{pad:false}));
-  headers=new Headers({...signed.headers,'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:message.tag==='push-test'?'120':'86400',urgency:'normal'});
+  headers=new Headers({...signed.headers,'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:message.tag==='push-test'?'120':message.tag.startsWith('shared-items-')?'900':'86400',urgency:'normal'});
  }catch(e){
   console.warn('Web Push preparation failed',{provider,name:e instanceof Error?e.name:'Unknown'});
   throw new PushSendError('prepare');
@@ -108,6 +108,7 @@ export async function handlePush(req:Request,db:Database,owner:string,options:Pu
   if(existing&&(existing.p256dh!==sub.p256dh||existing.auth!==sub.auth))return error('Inscrição desatualizada. Desative e ative novamente.',409);
   if(existing&&existing.owner!==owner){
    await db.batch([db.prepare('DELETE FROM push_deliveries WHERE endpoint=?').bind(sub.endpoint),
+    db.prepare('DELETE FROM shared_push_batches WHERE endpoint=?').bind(sub.endpoint),
     db.prepare('UPDATE push_subscriptions SET owner=?,created_at=?,last_test_at=NULL WHERE endpoint=? AND p256dh=? AND auth=?').bind(owner,new Date().toISOString(),sub.endpoint,sub.p256dh,sub.auth)]);
   }else if(!existing){
    await db.prepare('INSERT OR IGNORE INTO push_subscriptions(endpoint,owner,p256dh,auth,created_at) VALUES(?,?,?,?,?)').bind(sub.endpoint,owner,sub.p256dh,sub.auth,new Date().toISOString()).run();

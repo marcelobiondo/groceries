@@ -6,7 +6,7 @@ import {adapter} from './sqlite-adapter.ts';
 import {handleApi} from '../worker/api.ts';
 const owner={email:'a@example.test',displayName:'A'},guest={email:'b@example.test',displayName:'B'},stranger={email:'c@example.test',displayName:'C'};
 test('shared recurring purchase lifecycle, authorization and immutable history',async()=>{
- const sql=new DatabaseSync(':memory:');sql.exec(readFileSync('migrations/0001_initial.sql','utf8'));sql.exec(readFileSync('migrations/0002_item_positions.sql','utf8'));sql.exec(readFileSync('migrations/0003_recurrence_purchase_totals.sql','utf8'));const env={DB:adapter(sql)};
+ const sql=new DatabaseSync(':memory:');sql.exec(readFileSync('migrations/0001_initial.sql','utf8'));sql.exec(readFileSync('migrations/0002_item_positions.sql','utf8'));sql.exec(readFileSync('migrations/0003_recurrence_purchase_totals.sql','utf8'));sql.exec(readFileSync('migrations/0004_web_push.sql','utf8'));sql.exec(readFileSync('migrations/0005_shared_item_push.sql','utf8'));const env={DB:adapter(sql)};
  async function call(path:string,method='GET',data?:unknown,person=owner,status=200){const r=await handleApi(new Request('https://groceries.example.test/api/'+path,{method,headers:data===undefined?{}:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env,person);const v=await r.json();assert.equal(r.status,status,JSON.stringify(v));return v}
  const {id}=await call('lists','POST',{name:'Mercado',recurring:true},owner,201);
  const l='lists/'+id;let d=await call(l);const pid=d.purchase.id,p=l+'/purchases/'+pid;
@@ -28,7 +28,7 @@ test('shared recurring purchase lifecycle, authorization and immutable history',
 
 test('participants can reorder pending items; stale, foreign and checked-item changes are rejected',async()=>{
  const sql=new DatabaseSync(':memory:');
- for(const file of ['0001_initial.sql','0002_item_positions.sql','0003_recurrence_purchase_totals.sql'])sql.exec(readFileSync('migrations/'+file,'utf8'));
+ for(const file of ['0001_initial.sql','0002_item_positions.sql','0003_recurrence_purchase_totals.sql','0004_web_push.sql','0005_shared_item_push.sql'])sql.exec(readFileSync('migrations/'+file,'utf8'));
  const env={DB:adapter(sql)};
  async function call(path:string,method='GET',data?:unknown,person=owner,status=200){
   const r=await handleApi(new Request('https://groceries.example.test/api/'+path,{method,headers:data===undefined?{}:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env,person);
@@ -68,7 +68,7 @@ test('participants can reorder pending items; stale, foreign and checked-item ch
 
 test('recurrence intervals and purchase totals persist, are shared and cannot overwrite a completed purchase',async()=>{
  const sql=new DatabaseSync(':memory:');
- for(const file of ['0001_initial.sql','0002_item_positions.sql','0003_recurrence_purchase_totals.sql'])sql.exec(readFileSync('migrations/'+file,'utf8'));
+ for(const file of ['0001_initial.sql','0002_item_positions.sql','0003_recurrence_purchase_totals.sql','0004_web_push.sql','0005_shared_item_push.sql'])sql.exec(readFileSync('migrations/'+file,'utf8'));
  const env={DB:adapter(sql)};
  async function call(path:string,method='GET',data?:unknown,person=owner,status=200){
   const r=await handleApi(new Request('https://groceries.example.test/api/'+path,{method,headers:data===undefined?{}:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env,person);

@@ -1,4 +1,5 @@
 import {handlePush} from './push.ts';
+import {sharedItemOutbox} from './push-shared-items.ts';
 import {UNITS,type Identity,type ListSummary,type Purchase,type Item,type Member} from '../src/model.ts';
 import {RECURRENCES,DEFAULT_RECURRENCE,type Recurrence} from '../src/recurrence.ts';
 import {validTotalCents} from '../src/money.ts';
@@ -109,7 +110,9 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
   if(parts[5]!=='items')return reject(404,'Não encontrado.');
   if(parts.length===6&&method==='POST'){
    const v=itemInput(await body(req));const itemId=crypto.randomUUID();
-   await changed(st('INSERT INTO items(id,purchase_id,name,quantity,unit) SELECT ?,?,?,?,? WHERE '+activeGuard,itemId,pid,v.name,v.quantity,v.unit,pid,id,who));return json({id:itemId},201);
+   const result=await db.batch([st('INSERT INTO items(id,purchase_id,name,quantity,unit) SELECT ?,?,?,?,? WHERE '+activeGuard,itemId,pid,v.name,v.quantity,v.unit,pid,id,who),...sharedItemOutbox(db,id,pid,itemId,who)]);
+   if(!(result[0] as {meta?:{changes?:number}})?.meta?.changes)return fail(409,'A compra mudou. Atualize a lista e tente novamente.');
+   return json({id:itemId},201);
   }
   if(parts.length===7&&parts[6]==='order'&&method==='PATCH'){
    const v=await body(req),expected=v.expectedIds,desired=v.itemIds;
