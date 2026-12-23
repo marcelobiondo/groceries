@@ -1,4 +1,6 @@
 import {UNITS,type Identity,type ListSummary,type Purchase,type Item,type Member} from '../src/model.ts';
+import {RECURRENCES,DEFAULT_RECURRENCE,type Recurrence} from '../src/recurrence.ts';
+import {validTotalCents} from '../src/money.ts';
 export interface Statement {bind(...args:unknown[]):Statement; first<T=Record<string,unknown>>():Promise<T|null>;all<T=Record<string,unknown>>():Promise<{results:T[]}>;run():Promise<{meta:{changes?:number}}> }
 export interface Database {prepare(sql:string):Statement;batch(statements:Statement[]):Promise<unknown[]>}
 export type Env={DB:Database;ACCESS_TEAM_DOMAIN?:string;ACCESS_AUD?:string;PROFILE_NAMES?:string;ASSETS?:{fetch(req:Request):Promise<Response>}};
@@ -10,16 +12,25 @@ function requiredString(v:unknown,max:number,label:string){if(typeof v!=='string
 function email(v:unknown){const e=requiredString(v,254,'Informe um e-mail válido.').toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))fail(400,'Informe um e-mail válido.');return e}
 function itemInput(v:Record<string,unknown>){const name=requiredString(v.name,120,'Informe o nome do item.');if(typeof v.quantity!=='number'||!Number.isFinite(v.quantity)||v.quantity<=0||v.quantity>100000)fail(400,'Informe uma quantidade válida.');if(!UNITS.includes(v.unit as typeof UNITS[number]))fail(400,'Unidade inválida.');return {name,quantity:v.quantity,unit:v.unit}}
 async function body(req:Request):Promise<Record<string,unknown>>{if(!req.headers.get('content-type')?.includes('application/json'))fail(415,'Formato inválido.');const reader=req.body?.getReader();if(!reader)return fail(400,'Dados ausentes.');const decoder=new TextDecoder();let text='',size=0;while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536){await reader.cancel();fail(413,'Dados muito grandes.')}text+=decoder.decode(value,{stream:true})}text+=decoder.decode();try{const v=JSON.parse(text);if(!v||typeof v!=='object'||Array.isArray(v))throw Error();return v}catch{return fail(400,'Dados inválidos.')}}
+function recurrenceInput(v:Record<string,unknown>,previous:Recurrence|null=null):Recurrence|null{
+ if(v.recurring!==true)return null;
+ if(v.recurrence===undefined)return previous??DEFAULT_RECURRENCE;
+ if(!RECURRENCES.includes(v.recurrence as Recurrence))return fail(400,'Escolha um intervalo de recorrência válido.');
+ return v.recurrence as Recurrence;
+}
 const summarySQL=`SELECT l.id,l.name,l.recurring,l.created_at,m.role,
+ CASE WHEN l.recurring=1 THEN COALESCE((SELECT interval FROM list_recurrences WHERE list_id=l.id),'month') ELSE NULL END recurrence,
  (SELECT COUNT(*) FROM members WHERE list_id=l.id) members,
  (SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NULL) active_id,
  (SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1) last_id,
+ (SELECT finished_at FROM purchases WHERE list_id=l.id AND finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1) last_finished_at,
+ (SELECT total_cents FROM purchase_totals WHERE purchase_id=(SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1)) last_total_cents,
  (SELECT COUNT(*) FROM items WHERE purchase_id=(SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1)) last_total,
  (SELECT COUNT(*) FROM items WHERE checked=1 AND purchase_id=(SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NOT NULL ORDER BY finished_at DESC,id DESC LIMIT 1)) last_checked,
  (SELECT COUNT(*) FROM items WHERE purchase_id=COALESCE((SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NULL),(SELECT id FROM purchases WHERE list_id=l.id ORDER BY finished_at DESC,id DESC LIMIT 1))) total,
  (SELECT COUNT(*) FROM items WHERE checked=1 AND purchase_id=COALESCE((SELECT id FROM purchases WHERE list_id=l.id AND finished_at IS NULL),(SELECT id FROM purchases WHERE list_id=l.id ORDER BY finished_at DESC,id DESC LIMIT 1))) checked
  FROM lists l JOIN members m ON m.list_id=l.id WHERE m.email=?`;
-const purchaseSQL=`SELECT p.id,p.started_at,p.finished_at,COUNT(i.id) total,COALESCE(SUM(i.checked),0) checked FROM purchases p LEFT JOIN items i ON i.purchase_id=p.id WHERE p.list_id=? GROUP BY p.id ORDER BY p.started_at DESC,p.id DESC`;
+const purchaseSQL=`SELECT p.id,p.started_at,p.finished_at,(SELECT total_cents FROM purchase_totals WHERE purchase_id=p.id) total_cents,COUNT(i.id) total,COALESCE(SUM(i.checked),0) checked FROM purchases p LEFT JOIN items i ON i.purchase_id=p.id WHERE p.list_id=? GROUP BY p.id ORDER BY p.started_at DESC,p.id DESC`;
 // Unpositioned items (including legacy and newly added items) append in creation order.
 const itemOrder='pos.position IS NULL,pos.position,i.created_at,i.id';
 const now=()=>new Date().toISOString();
@@ -39,8 +50,8 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
   if(parts[1]!=='lists')return reject(404,'Não encontrado.');
   if(parts.length===2&&method==='GET')return json((await st(summarySQL+' ORDER BY l.created_at DESC',who).all<ListSummary>()).results);
   if(parts.length===2&&method==='POST'){
-   const v=await body(req),name=requiredString(v.name,80,'Informe o nome da lista.'),id=crypto.randomUUID(),pid=crypto.randomUUID();
-   await db.batch([st('INSERT INTO lists(id,name,recurring,owner_email) VALUES(?,?,?,?)',id,name,v.recurring===true?1:0,who),st("INSERT INTO members VALUES(?,?,'owner')",id,who),st('INSERT INTO purchases(id,list_id) VALUES(?,?)',pid,id)]);
+   const v=await body(req),name=requiredString(v.name,80,'Informe o nome da lista.'),id=crypto.randomUUID(),pid=crypto.randomUUID(),recurrence=recurrenceInput(v);
+   await db.batch([st('INSERT INTO lists(id,name,recurring,owner_email) VALUES(?,?,?,?)',id,name,recurrence?1:0,who),st("INSERT INTO members VALUES(?,?,'owner')",id,who),st('INSERT INTO purchases(id,list_id) VALUES(?,?)',pid,id),...(recurrence?[st('INSERT INTO list_recurrences(list_id,interval) VALUES(?,?)',id,recurrence)]:[])]);
    return json({id},201);
   }
   const id=parts[2];if(!id)return reject(404,'Não encontrado.');
@@ -54,7 +65,10 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
    return json({list,purchases,members,purchase:purchase??null,items});
   }
   if(parts.length===3&&method==='PATCH'){
-   own(list);const v=await body(req);await st('UPDATE lists SET name=?,recurring=? WHERE id=? AND owner_email=?',requiredString(v.name,80,'Informe o nome da lista.'),v.recurring===true?1:0,id,who).run();return json({ok:true});
+   own(list);const v=await body(req),recurrence=recurrenceInput(v,list.recurrence);
+   await db.batch([st('UPDATE lists SET name=?,recurring=? WHERE id=? AND owner_email=?',requiredString(v.name,80,'Informe o nome da lista.'),recurrence?1:0,id,who),
+    recurrence?st('INSERT INTO list_recurrences(list_id,interval) SELECT id,? FROM lists WHERE id=? AND owner_email=? ON CONFLICT(list_id) DO UPDATE SET interval=excluded.interval',recurrence,id,who):st('DELETE FROM list_recurrences WHERE list_id=? AND EXISTS(SELECT 1 FROM lists WHERE id=? AND owner_email=?)',id,id,who)]);
+   return json({ok:true});
   }
   if(parts.length===3&&method==='DELETE'){own(list);await st('DELETE FROM lists WHERE id=? AND owner_email=?',id,who).run();return json({ok:true})}
   if(parts.length===4&&parts[3]==='members'&&method==='POST'){
@@ -77,7 +91,18 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
   if(parts[3]!=='purchases'||!parts[4])return reject(404,'Não encontrado.');
   const pid=parts[4];
   if(parts.length===6&&parts[5]==='finish'&&method==='POST'){
-   await changed(st('UPDATE purchases SET finished_at=? WHERE id=? AND list_id=? AND finished_at IS NULL AND EXISTS(SELECT 1 FROM members WHERE list_id=? AND email=?)',now(),pid,id,id,who));return json({ok:true});
+   // Old clients can still finalize without a body. The optional BRL total
+   // is inserted in the same transaction and can never overwrite history.
+   const v=req.body&&req.headers.get('content-type')?.includes('application/json')?await body(req):{};
+   const cents=v.totalCents??null;
+   if(cents!==null&&!validTotalCents(cents))return fail(400,'Informe um valor total válido em reais.');
+   const finish=st('UPDATE purchases SET finished_at=? WHERE id=? AND list_id=? AND finished_at IS NULL AND EXISTS(SELECT 1 FROM members WHERE list_id=? AND email=?)',now(),pid,id,id,who);
+   if(cents===null)await changed(finish);
+   else{
+    const result=await db.batch([st('INSERT INTO purchase_totals(purchase_id,total_cents) SELECT p.id,? FROM purchases p JOIN members m ON m.list_id=p.list_id WHERE p.id=? AND p.list_id=? AND p.finished_at IS NULL AND m.email=?',cents,pid,id,who),finish]);
+    if(!(result[1] as {meta?:{changes?:number}})?.meta?.changes)return fail(409,'A compra mudou. Atualize a lista e tente novamente.');
+   }
+   return json({ok:true});
   }
   if(parts[5]!=='items')return reject(404,'Não encontrado.');
   if(parts.length===6&&method==='POST'){

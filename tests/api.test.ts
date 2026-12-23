@@ -6,7 +6,7 @@ import {adapter} from './sqlite-adapter.ts';
 import {handleApi} from '../worker/api.ts';
 const owner={email:'a@example.test',displayName:'A'},guest={email:'b@example.test',displayName:'B'},stranger={email:'c@example.test',displayName:'C'};
 test('shared recurring purchase lifecycle, authorization and immutable history',async()=>{
- const sql=new DatabaseSync(':memory:');sql.exec(readFileSync('migrations/0001_initial.sql','utf8'));sql.exec(readFileSync('migrations/0002_item_positions.sql','utf8'));const env={DB:adapter(sql)};
+ const sql=new DatabaseSync(':memory:');sql.exec(readFileSync('migrations/0001_initial.sql','utf8'));sql.exec(readFileSync('migrations/0002_item_positions.sql','utf8'));sql.exec(readFileSync('migrations/0003_recurrence_purchase_totals.sql','utf8'));const env={DB:adapter(sql)};
  async function call(path:string,method='GET',data?:unknown,person=owner,status=200){const r=await handleApi(new Request('https://groceries.example.test/api/'+path,{method,headers:data===undefined?{}:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env,person);const v=await r.json();assert.equal(r.status,status,JSON.stringify(v));return v}
  const {id}=await call('lists','POST',{name:'Mercado',recurring:true},owner,201);
  const l='lists/'+id;let d=await call(l);const pid=d.purchase.id,p=l+'/purchases/'+pid;
@@ -28,7 +28,7 @@ test('shared recurring purchase lifecycle, authorization and immutable history',
 
 test('participants can reorder pending items; stale, foreign and checked-item changes are rejected',async()=>{
  const sql=new DatabaseSync(':memory:');
- for(const file of ['0001_initial.sql','0002_item_positions.sql'])sql.exec(readFileSync('migrations/'+file,'utf8'));
+ for(const file of ['0001_initial.sql','0002_item_positions.sql','0003_recurrence_purchase_totals.sql'])sql.exec(readFileSync('migrations/'+file,'utf8'));
  const env={DB:adapter(sql)};
  async function call(path:string,method='GET',data?:unknown,person=owner,status=200){
   const r=await handleApi(new Request('https://groceries.example.test/api/'+path,{method,headers:data===undefined?{}:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env,person);
@@ -64,4 +64,49 @@ test('participants can reorder pending items; stale, foreign and checked-item ch
  assert.deepEqual((await call(base+'?purchase='+pid)).items.map((i:any)=>i.id),ordered);
  await call(base,'DELETE',undefined,owner);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM item_positions').get()?.n,0);
+});
+
+test('recurrence intervals and purchase totals persist, are shared and cannot overwrite a completed purchase',async()=>{
+ const sql=new DatabaseSync(':memory:');
+ for(const file of ['0001_initial.sql','0002_item_positions.sql','0003_recurrence_purchase_totals.sql'])sql.exec(readFileSync('migrations/'+file,'utf8'));
+ const env={DB:adapter(sql)};
+ async function call(path:string,method='GET',data?:unknown,person=owner,status=200){
+  const r=await handleApi(new Request('https://groceries.example.test/api/'+path,{method,headers:data===undefined?{}:{'content-type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)}),env,person);
+  const v=await r.json();assert.equal(r.status,status,JSON.stringify(v));return v;
+ }
+ const {id}=await call('lists','POST',{name:'Mercado',recurring:true,recurrence:'two_weeks'},owner,201),base='lists/'+id;
+ assert.equal((await call(base)).list.recurrence,'two_weeks');
+ await call(base+'/members','POST',{email:guest.email});
+ await call(base,'PATCH',{name:'Mercado',recurring:true,recurrence:'week'},guest,403);
+ await call(base,'PATCH',{name:'Mercado',recurring:true,recurrence:'invalid'},owner,400);
+ await call(base,'PATCH',{name:'Mercado',recurring:true,recurrence:'three_weeks'},owner);
+ assert.equal((await call(base,'GET',undefined,guest)).list.recurrence,'three_weeks');
+ const pid=(await call(base)).purchase.id,p=base+'/purchases/'+pid;
+ await call(p+'/finish','POST',{totalCents:-1},guest,400);
+ await call(p+'/finish','POST',{totalCents:12.3},guest,400);
+ await call(p+'/finish','POST',{totalCents:'12'},guest,400);
+ await call(p+'/finish','POST',{totalCents:24590},stranger,404);
+ await call(p+'/finish','POST',{totalCents:24590},guest);
+ const finished=await call(base);
+ assert.equal(finished.purchase.total_cents,24590);
+ assert.equal(finished.list.last_total_cents,24590);
+ assert.equal(finished.list.last_finished_at,finished.purchase.finished_at);
+ assert.equal(finished.purchases[0].total_cents,24590);
+ await call(p+'/finish','POST',{totalCents:500},owner,409);
+ assert.equal((await call(base)).purchase.total_cents,24590);
+ const {id:newId}=await call(base+'/purchases','POST',{itemIds:[]},guest,201);
+ assert.equal((await call(base)).purchase.total_cents,null);
+ await call(base+'/purchases/'+newId+'/finish','POST',{totalCents:0},owner);
+ assert.equal((await call(base)).list.last_total_cents,0);
+ const {id:thirdId}=await call(base+'/purchases','POST',{itemIds:[]},owner,201);
+ await call(base+'/purchases/'+thirdId+'/finish','POST',undefined,owner);
+ assert.equal((await call(base)).purchase.total_cents,null);
+ assert.equal((await call(base+'?purchase='+pid)).purchase.total_cents,24590);
+ await call(base,'PATCH',{name:'Mercado',recurring:false,recurrence:null},owner);
+ assert.equal((await call(base)).list.recurrence,null);
+ await call(base,'PATCH',{name:'Mercado',recurring:true},owner);
+ assert.equal((await call(base)).list.recurrence,'month');
+ await call(base,'DELETE',undefined,owner);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM purchase_totals').get()?.n,0);
+ assert.equal(sql.prepare('SELECT COUNT(*) n FROM list_recurrences').get()?.n,0);
 });

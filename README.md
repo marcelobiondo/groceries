@@ -20,3 +20,6 @@ Adicione o e-mail do convidado e envie o link. O convite não envia um e-mail po
 
 ## Ordenação manual
 Antes da publicação da ordenação, aplique `migrations/0002_item_positions.sql` no D1 (migração idempotente). Itens existentes mantêm a ordem original; novos itens entram no final. A ordem dos participantes é sincronizada e preservada ao repetir compras.
+
+## Recorrência e valores
+Aplique também `migrations/0003_recurrence_purchase_totals.sql` antes do deploy. A migração é idempotente, preserva as listas e compras existentes e assume frequência mensal nas listas recorrentes anteriores sem intervalo configurado. Compras anteriores sem valor continuam exibindo "Sem valor". O lembrete na home usa a última compra concluída e o calendário de São Paulo; ainda não há push.
