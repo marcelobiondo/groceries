@@ -1,3 +1,4 @@
+import {handlePush} from './push.ts';
 import {UNITS,type Identity,type ListSummary,type Purchase,type Item,type Member} from '../src/model.ts';
 import {RECURRENCES,DEFAULT_RECURRENCE,type Recurrence} from '../src/recurrence.ts';
 import {validTotalCents} from '../src/money.ts';
@@ -46,6 +47,7 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
   const url=new URL(req.url),parts=url.pathname.split('/').filter(Boolean),method=req.method;
   if(!['GET','POST','PATCH','DELETE'].includes(method))return reject(405,'Método não permitido.');
   if(method!=='GET'&&req.headers.has('origin')&&req.headers.get('origin')!==url.origin)return reject(403,'Origem não permitida.');
+  if(url.pathname.startsWith('/api/push/'))return await handlePush(req,db,who,{title:'Groceries',origin:'https://groceries.marcelobiondo.com.br'},body);
   if(parts.length===2&&parts[1]==='me'&&method==='GET')return json(identity);
   if(parts[1]!=='lists')return reject(404,'Não encontrado.');
   if(parts.length===2&&method==='GET')return json((await st(summarySQL+' ORDER BY l.created_at DESC',who).all<ListSummary>()).results);

@@ -23,3 +23,9 @@ Antes da publicação da ordenação, aplique `migrations/0002_item_positions.sq
 
 ## Recorrência e valores
 Aplique também `migrations/0003_recurrence_purchase_totals.sql` antes do deploy. A migração é idempotente, preserva as listas e compras existentes e assume frequência mensal nas listas recorrentes anteriores sem intervalo configurado. Compras anteriores sem valor continuam exibindo "Sem valor". O lembrete na home usa a última compra concluída e o calendário de São Paulo; ainda não há push.
+
+### Notificações Web Push
+- Preferências (engrenagem) → Notificações → ativar neste dispositivo; aceite a solicitação do navegador. O botão de teste envia uma mensagem apenas para o aparelho inscrito.
+- No iOS/iPadOS 16.4+, abra o PWA instalado na Tela de Início; o navegador e o sistema precisam permitir notificações.
+- As inscrições e a identidade VAPID de cada app são geradas/guardadas no banco D1 privado. Não copie as chaves para o repositório nem registre os endpoints em logs. A API só revela a chave pública e exige a identidade Cloudflare Access. Não remova a chave persistida: os dispositivos precisariam se inscrever novamente.
+- A rotina Cron roda às 12h UTC (9h em São Paulo), verificando listas recorrentes de participantes inscritos a partir de 3 dias antes da próxima revisão. Envia uma vez por ciclo e dispositivo; ignora listas com compra em andamento. Falhas transitórias são tentadas no próximo dia. Inscrições expiradas são removidas. Desligar no menu cancela apenas o aparelho atual.

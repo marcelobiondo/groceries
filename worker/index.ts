@@ -1,3 +1,4 @@
+import {sendShoppingReminders} from './push-reminders.ts';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 import {handleApi,reject,type Env} from './api.ts';
 import {displayNameFor} from './profile.ts';
@@ -14,4 +15,7 @@ export default {async fetch(req:Request,env:Env):Promise<Response>{
   const email=typeof payload.email==='string'?payload.email.toLowerCase().trim():'';if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return reject(403,'Conta inválida.');
   return handleApi(req,env,{email,displayName:displayNameFor(email,env.PROFILE_NAMES)});
  }catch{return reject(401,'Sessão inválida ou expirada. Entre novamente.')}
+},async scheduled(controller:{scheduledTime:number},env:Env){
+ const result=await sendShoppingReminders(env.DB,{title:'Groceries',origin:'https://groceries.marcelobiondo.com.br'},new Date(controller.scheduledTime));
+ console.log('Shopping reminder dispatch',result);
 }};

@@ -169,3 +169,9 @@ h3{font-size:20px;font-weight:500;line-height:1.25}
 .history-row>div{min-width:0}
 @media(min-width:672px){.review-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.summary-panel.has-summary-action{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,300px);align-items:end}.summary-panel .summary-content{gap:12px}}
 @media(min-width:1056px){.mobile-finish{left:auto;right:max(32px,calc((100vw - 1216px)/2));bottom:24px;width:min(360px,calc(100vw - 64px));border:1px solid var(--groceries-shell-border);border-radius:12px;box-shadow:0 8px 26px #0004;padding:12px}.app:has(.mobile-finish){padding-bottom:110px}}
+
+/* User/device notification preference, also used in the shared settings pattern. */
+.push-preferences { display:flex; flex-direction:column; align-items:stretch; gap:12px; min-width:0; }
+.push-preferences .push-description, .push-preferences .push-hint, .push-preferences .push-feedback { font-size:0.875rem; line-height:1.5; margin:0; color:var(--cds-text-secondary); }
+.push-preferences .push-feedback-error { color:var(--cds-support-error); }
+.push-preferences .cds--btn { max-width:none; width:100%; }

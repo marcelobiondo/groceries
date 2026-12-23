@@ -10,3 +10,5 @@ Base: @carbon/react, temas Gray 100 (padrão) e Gray 10. Padrões, tokens CSS e 
 - O resumo precede os itens e o histórico. A ação de finalizar tem um único elemento: fica no card enquanto visível e passa para o rodapé depois da rolagem, mantendo espaço reservado para evitar saltos. Nova compra permanece no resumo.
 - Recorrência: revisão por intervalo (7, 14, 21 dias ou mês de calendário), a partir da última compra concluída, no fuso de São Paulo. Lembrete na home a partir de três dias antes, inclusive vencidos; não aparece enquanto uma compra estiver ativa. Compras sem conclusão ainda não têm data de revisão.
 - Total da compra opcional, em BRL; armazenado como centavos inteiros sem alterar compras anteriores. O valor aparece no resumo e nos registros do histórico e é compartilhado com os participantes.
+
+- Notificações: nas preferências, use o Toggle Carbon com estados desligado/ligado, indisponível, permissão bloqueada, carregamento e erro. O botão de teste aparece quando o dispositivo está inscrito. A permissão é solicitada só ao ativar, nunca ao abrir o app.
