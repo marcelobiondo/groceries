@@ -52,7 +52,7 @@ for(const provider of ['fcm.googleapis.com','web.push.apple.com'])test('Encrypte
  const sub:Subscription={endpoint:'https://'+provider+'/example-'+crypto.randomUUID(),owner:'owner',...subscription.keys};
  const message=testMessage(options);
  const transport=async(url:RequestInfo|URL,init?:RequestInit)=>{
-  assert.equal(url,sub.endpoint);assert.equal(init?.redirect,'error');
+  assert.equal(url,sub.endpoint);assert.equal(init?.redirect,'manual');
   const headers=new Headers(init?.headers);
   assert.equal(headers.get('content-encoding'),'aes128gcm');
   const decoded=ece.decrypt(Buffer.from(init!.body as Uint8Array),{version:'aes128gcm',privateKey:ecdh,authSecret:auth});
@@ -83,6 +83,10 @@ test('Apple transport errors are diagnosed without discarding the existing subsc
  assert.equal((await call('enable',subscription)).status,200);
  const failed=await call('test',{endpoint:subscription.endpoint},async()=>{throw new TypeError('network failure')});
  assert.equal(failed.status,502);assert.match(failed.data.error,/PUSH-02/);
+ assert.equal((await call('status',{endpoint:subscription.endpoint})).data.enabled,true);
+ sql.prepare('UPDATE push_subscriptions SET last_test_at=NULL').run();
+ const redirected=await call('test',{endpoint:subscription.endpoint},async()=>new Response(null,{status:302,headers:{location:'https://evil.test'}}));
+ assert.equal(redirected.status,502);
  assert.equal((await call('status',{endpoint:subscription.endpoint})).data.enabled,true);
  sql.prepare('UPDATE push_subscriptions SET last_test_at=NULL').run();
  const accepted=await call('test',{endpoint:subscription.endpoint},async()=>new Response(new ReadableStream({cancel(){throw new Error('cancel failed')}}),{status:201}));

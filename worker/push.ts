@@ -73,7 +73,9 @@ export async function sendPush(sub:Subscription,keys:Vapid,message:PushMessage,o
  const signal=AbortSignal.timeout(20000);
  let response:Response;
  try{
-  response=await transport(sub.endpoint,{method:'POST',headers,body,redirect:'error',signal});
+  // Manual redirects are supported by Workers and never forward credentials to a new host.
+  // The 'error' mode needs a separate compatibility flag and throws before sending.
+  response=await transport(sub.endpoint,{method:'POST',headers,body,redirect:'manual',signal});
  }catch(e){
   const code=signal.aborted?'timeout':'transport';
   console.warn('Web Push transport failed',{provider,code,name:e instanceof Error?e.name:'Unknown'});
