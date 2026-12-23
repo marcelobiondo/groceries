@@ -6,7 +6,9 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
 import {adapter} from './sqlite-adapter.ts';
 import {handlePush,validEndpoint,vapidKeys,testMessage,sendPush,type Subscription} from '../worker/push.ts';
-const ece=createRequire(import.meta.url)('http_ece');
+const require=createRequire(import.meta.url);
+const ece=require('http_ece');
+const legacy=require('web-push');
 const origin='https://groceries.marcelobiondo.com.br',options={title:'Groceries',origin};
 function fixture(){
  const sql=new DatabaseSync(':memory:');
@@ -42,9 +44,12 @@ test('Web Push is private to the current account/device and verifies origin and 
  assert.equal((await call('test',{endpoint:subscription.endpoint},'other',origin,async()=>new Response(null,{status:410}))).status,410);
  assert.equal(sql.prepare('SELECT COUNT(*) n FROM push_subscriptions').get()?.n,0);
 });
-test('encrypted payload can be decrypted by the subscribed browser and VAPID signature verifies',async()=>{
- const {db,subscription,ecdh,auth}=fixture(),keys=await vapidKeys(db);
- const sub:Subscription={endpoint:subscription.endpoint,owner:'owner',...subscription.keys};
+for(const provider of ['fcm.googleapis.com','web.push.apple.com'])test('Encrypted push and existing VAPID identity verify for '+provider,async()=>{
+ const {db,sql,subscription,ecdh,auth}=fixture();
+ const oldKeys=legacy.generateVAPIDKeys();
+ sql.prepare('INSERT INTO push_vapid(id,public_key,private_key) VALUES(1,?,?)').run(oldKeys.publicKey,oldKeys.privateKey);
+ const keys=await vapidKeys(db);assert.deepEqual({...keys},oldKeys);
+ const sub:Subscription={endpoint:'https://'+provider+'/example-'+crypto.randomUUID(),owner:'owner',...subscription.keys};
  const message=testMessage(options);
  const transport=async(url:RequestInfo|URL,init?:RequestInit)=>{
   assert.equal(url,sub.endpoint);assert.equal(init?.redirect,'error');
@@ -57,11 +62,29 @@ test('encrypted payload can be decrypted by the subscribed browser and VAPID sig
   assert.equal(publicKey,keys.publicKey);
   const [encodedHeader,encodedBody,sig]=token.split('.');
   const payload=JSON.parse(Buffer.from(encodedBody,'base64url').toString());
-  assert.equal(payload.aud,'https://fcm.googleapis.com');
+  assert.equal(payload.aud,'https://'+provider);
+  assert.equal(headers.get('ttl'),'120');
+  assert.equal(headers.get('urgency'),'normal');
   assert.equal(payload.sub,origin);
   const key=Buffer.from(publicKey,'base64url');
   assert.ok(verify('sha256',Buffer.from(encodedHeader+'.'+encodedBody),{key:createPublicKey({key:{kty:'EC',crv:'P-256',x:key.subarray(1,33).toString('base64url'),y:key.subarray(33).toString('base64url')},format:'jwk'}),dsaEncoding:'ieee-p1363'},Buffer.from(sig,'base64url')));
   return new Response(null,{status:201});
  };
  assert.equal(await sendPush(sub,keys,message,options,transport as typeof fetch),201);
+});
+
+test('Apple transport errors are diagnosed without discarding the existing subscription',async()=>{
+ const {db,subscription,sql}=fixture();
+ subscription.endpoint='https://web.push.apple.com/example-'+crypto.randomUUID();
+ const call=async(path:string,data:unknown,transport=async()=>new Response(null,{status:201}))=>{
+  const req=new Request(origin+'/api/push/'+path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(data)});
+  const res=await handlePush(req,db,'owner',options,r=>r.json(),transport as typeof fetch);return {status:res.status,data:await res.json()};
+ };
+ assert.equal((await call('enable',subscription)).status,200);
+ const failed=await call('test',{endpoint:subscription.endpoint},async()=>{throw new TypeError('network failure')});
+ assert.equal(failed.status,502);assert.match(failed.data.error,/PUSH-02/);
+ assert.equal((await call('status',{endpoint:subscription.endpoint})).data.enabled,true);
+ sql.prepare('UPDATE push_subscriptions SET last_test_at=NULL').run();
+ const accepted=await call('test',{endpoint:subscription.endpoint},async()=>new Response(new ReadableStream({cancel(){throw new Error('cancel failed')}}),{status:201}));
+ assert.deepEqual(accepted.data,{sent:true});
 });

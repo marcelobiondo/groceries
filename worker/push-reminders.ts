@@ -2,7 +2,7 @@ import type {Database} from './api.ts';
 import {REMINDER_DAYS,reviewFor,type Recurrence} from '../src/recurrence.ts';
 import {deliverPush,vapidKeys,type Subscription,type PushOptions} from './push.ts';
 type Candidate=Subscription&{list_id:string; name:string;recurrence:Recurrence;last_id:string;last_finished_at:string;active_id:null};
-export async function sendShoppingReminders(db:Database,options:PushOptions,now=new Date(),transport:typeof fetch=fetch){
+export async function sendShoppingReminders(db:Database,options:PushOptions,now=new Date(),transport:typeof fetch=(input,init)=>globalThis.fetch(input,init)){
  // Only current members, recurring lists with a completed cycle, and no new purchase.
  const rows=(await db.prepare(`WITH due AS (
   SELECT l.id list_id,l.name,COALESCE(r.interval,'month') recurrence,m.email,

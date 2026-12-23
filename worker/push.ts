@@ -1,4 +1,4 @@
-import webpush from 'web-push';
+import {encryptNotification,vapidHeaders} from '@block65/webcrypto-web-push';
 import type {Database} from './api.ts';
 
 export type PushOptions = { title:string; origin:string };
@@ -9,6 +9,7 @@ type JsonBody = Record<string,unknown>;
 const reply=(value:unknown,status=200)=>Response.json(value,{status,headers:{'cache-control':'no-store','x-content-type-options':'nosniff'}});
 const error=(message:string,status:number)=>reply({error:message},status);
 const b64url=/^[A-Za-z0-9_-]+$/;
+function toB64(value:Uint8Array){return btoa(String.fromCharCode(...value)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 function fromB64(value:string){return Uint8Array.from(atob(value.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))}
 // Do not let subscriptions become an arbitrary outbound HTTP/SSRF primitive.
 export function validEndpoint(value:unknown):value is string {
@@ -35,7 +36,9 @@ export async function vapidKeys(db:Database):Promise<Vapid>{
  const read=()=>db.prepare('SELECT public_key AS publicKey,private_key AS privateKey FROM push_vapid WHERE id=1').first<Vapid>();
  let keys=await read();
  if(!keys){
-  const fresh=webpush.generateVAPIDKeys();
+  const pair=await crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign','verify']);
+  const priv=await crypto.subtle.exportKey('jwk',pair.privateKey);
+  const fresh={publicKey:toB64(new Uint8Array(await crypto.subtle.exportKey('raw',pair.publicKey))),privateKey:priv.d!};
   // The first authenticated access initializes it; concurrent requests reuse the winner.
   await db.prepare('INSERT OR IGNORE INTO push_vapid(id,public_key,private_key) VALUES(1,?,?)').bind(fresh.publicKey,fresh.privateKey).run();
   keys=await read();
@@ -46,30 +49,51 @@ export async function vapidKeys(db:Database):Promise<Vapid>{
 export function testMessage(options:PushOptions):PushMessage {
  return {title:options.title,body:'Tudo certo! As notificações estão funcionando neste dispositivo.',url:'/',tag:'push-test'};
 }
-export async function sendPush(sub:Subscription,keys:Vapid,message:PushMessage,options:PushOptions,transport:typeof fetch=fetch):Promise<number>{
+// Keep logs useful but never include endpoint URLs, user identities, auth secrets or JWTs.
+const workerFetch:typeof fetch=(input,init)=>globalThis.fetch(input,init);
+class PushSendError extends Error {
+ readonly code:'prepare'|'transport'|'timeout';
+ constructor(code:'prepare'|'transport'|'timeout'){super(code);this.code=code}
+}
+export async function sendPush(sub:Subscription,keys:Vapid,message:PushMessage,options:PushOptions,transport:typeof fetch=workerFetch):Promise<number>{
  if(!validEndpoint(sub.endpoint))return 410;
- // web-push handles RFC 8291 payload encryption and RFC 8292 VAPID signing.
- // Use Worker fetch, not the library's Node HTTP transport.
- const details=webpush.generateRequestDetails({endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth}},JSON.stringify(message),{
-  vapidDetails:{subject:options.origin,publicKey:keys.publicKey,privateKey:keys.privateKey},
-  TTL:message.tag==='push-test'?120:86400,urgency:'normal',contentEncoding:'aes128gcm'
- });
- const headers=new Headers();
- for(const [key,value] of Object.entries(details.headers))if(key.toLowerCase()!=='content-length')headers.set(key,String(value));
- const response=await transport(details.endpoint,{method:'POST',headers,body:details.body?new Uint8Array(details.body):undefined,redirect:'error',signal:AbortSignal.timeout(10000)});
- // Drain only the status; never log subscription URLs or push service response bodies.
- await response.body?.cancel();
- return response.status;
+ const provider=new URL(sub.endpoint).hostname;
+ let body:Uint8Array<ArrayBuffer>,headers:Headers;
+ try{
+  // RFC 8291/8292 using native Web Crypto rather than Node's PEM/OpenSSL compatibility layer.
+  // Keep the existing VAPID key format, so already subscribed devices remain valid.
+  const subscription={endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth},expirationTime:null};
+  const signed=await vapidHeaders(subscription,{subject:options.origin,...keys});
+  body=new Uint8Array(await encryptNotification(subscription,new TextEncoder().encode(JSON.stringify(message)),{pad:false}));
+  headers=new Headers({...signed.headers,'content-encoding':'aes128gcm','content-type':'application/octet-stream',ttl:message.tag==='push-test'?'120':'86400',urgency:'normal'});
+ }catch(e){
+  console.warn('Web Push preparation failed',{provider,name:e instanceof Error?e.name:'Unknown'});
+  throw new PushSendError('prepare');
+ }
+ const signal=AbortSignal.timeout(20000);
+ let response:Response;
+ try{
+  response=await transport(sub.endpoint,{method:'POST',headers,body,redirect:'error',signal});
+ }catch(e){
+  const code=signal.aborted?'timeout':'transport';
+  console.warn('Web Push transport failed',{provider,code,name:e instanceof Error?e.name:'Unknown'});
+  throw new PushSendError(code);
+ }
+ const status=response.status;
+ if(status<200||status>=300)console.warn('Web Push rejected',{provider,status});
+ // A response is already definitive; cancelling its stream must not turn success into failure.
+ try{await response.body?.cancel()}catch{/* best effort */}
+ return status;
 }
 const isGone=(status:number)=>status===404||status===410;
-export async function deliverPush(db:Database,sub:Subscription,keys:Vapid,message:PushMessage,options:PushOptions,transport:typeof fetch=fetch){
+export async function deliverPush(db:Database,sub:Subscription,keys:Vapid,message:PushMessage,options:PushOptions,transport:typeof fetch=workerFetch){
  // Recheck the owner before dispatching: a device can be disabled or reassigned.
  if(!await db.prepare('SELECT endpoint FROM push_subscriptions WHERE endpoint=? AND owner=? AND p256dh=? AND auth=?').bind(sub.endpoint,sub.owner,sub.p256dh,sub.auth).first())return 410;
  const status=await sendPush(sub,keys,message,options,transport);
  if(isGone(status))await db.prepare('DELETE FROM push_subscriptions WHERE endpoint=? AND owner=? AND p256dh=? AND auth=?').bind(sub.endpoint,sub.owner,sub.p256dh,sub.auth).run();
  return status;
 }
-export async function handlePush(req:Request,db:Database,owner:string,options:PushOptions,readBody:(req:Request)=>Promise<JsonBody>,transport:typeof fetch=fetch):Promise<Response>{
+export async function handlePush(req:Request,db:Database,owner:string,options:PushOptions,readBody:(req:Request)=>Promise<JsonBody>,transport:typeof fetch=workerFetch):Promise<Response>{
  const u=new URL(req.url),path=u.pathname;
  if(path==='/api/push/config'&&req.method==='GET')return reply({publicKey:(await vapidKeys(db)).publicKey});
  if(req.method!=='POST'||req.headers.get('origin')!==u.origin)return error('Origem ou método não autorizado.',403);
@@ -110,7 +134,14 @@ export async function handlePush(req:Request,db:Database,owner:string,options:Pu
    if(isGone(status))return error('Inscrição expirada. Desative e ative novamente.',410);
    if(status<200||status>=300)return error('O serviço de notificações não aceitou o teste. Tente novamente.',502);
    return reply({sent:true});
-  }catch{return error('Não foi possível enviar o teste. Tente novamente.',502)}
+  }catch(e){
+   if(e instanceof PushSendError){
+    const messages={prepare:'Não foi possível preparar a notificação. (PUSH-01)',transport:'Falha na conexão com o serviço de notificações. Tente novamente. (PUSH-02)',timeout:'O serviço de notificações demorou para responder. Tente novamente. (PUSH-03)'};
+    return error(messages[e.code],502);
+   }
+   console.warn('Web Push test failed',{name:e instanceof Error?e.name:'Unknown'});
+   return error('Não foi possível enviar o teste. Tente novamente. (PUSH-04)',502);
+  }
  }
  return error('Não encontrado.',404);
 }
