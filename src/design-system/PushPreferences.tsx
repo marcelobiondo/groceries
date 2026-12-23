@@ -16,7 +16,7 @@ export function PushPreferences({app,active=true,enabledForUser=true,preview=fal
  const id=useId(),ready=useRef<Ready|null>(null),action=useRef(false);
  const [state,setState]=useState<'loading'|'ready'|'unsupported'|'blocked'|'error'>('loading');
  const [enabled,setEnabled]=useState(false),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[failed,setFailed]=useState(false);
- const description=app==='groceries'?'Receba avisos de novos itens nas listas compartilhadas e lembretes para revisar listas recorrentes.':'Ative as notificações neste dispositivo e envie uma notificação de teste.';
+ const description=app==='groceries'?'Receba avisos de novos itens e lembretes também neste dispositivo. A central do app guarda seu histórico mesmo com o push desativado.':'Ative as notificações neste dispositivo e envie uma notificação de teste.';
  useEffect(()=>{
   let alive=true;
   if(!active||preview)return;

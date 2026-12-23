@@ -10,3 +10,6 @@ export const unitLabels:Record<string,string>={un:'un.',kg:'kg',g:'g',L:'L',ml:'
 export function progress(checked:number,total:number){return total?Math.round(100*checked/total):0}
 export function quantityLabel(i:Pick<Item,'quantity'|'unit'>){return i.quantity.toLocaleString('pt-BR')+' '+(unitLabels[i.unit]||i.unit)}
 export function dateLabel(d:string){return new Intl.DateTimeFormat('pt-BR',{day:'numeric',month:'short',year:'numeric',timeZone:'America/Sao_Paulo'}).format(new Date(d))}
+
+export type NotificationEntry={id:number;kind:'shared_items'|'review'|'test';list_id:string|null;body:string;created_at:string;read_at:string|null};
+export type NotificationPage={entries:NotificationEntry[];unread:number;nextBefore:number|null};

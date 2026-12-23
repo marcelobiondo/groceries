@@ -1,5 +1,6 @@
 import {handlePush} from './push.ts';
 import {sharedItemOutbox} from './push-shared-items.ts';
+import {notificationPage,unreadNotifications,sharedInboxOutbox} from './notifications.ts';
 import {UNITS,type Identity,type ListSummary,type Purchase,type Item,type Member} from '../src/model.ts';
 import {RECURRENCES,DEFAULT_RECURRENCE,type Recurrence} from '../src/recurrence.ts';
 import {validTotalCents} from '../src/money.ts';
@@ -50,6 +51,12 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
   if(method!=='GET'&&req.headers.has('origin')&&req.headers.get('origin')!==url.origin)return reject(403,'Origem não permitida.');
   if(url.pathname.startsWith('/api/push/'))return await handlePush(req,db,who,{title:'Groceries',origin:'https://groceries.marcelobiondo.com.br'},body);
   if(parts.length===2&&parts[1]==='me'&&method==='GET')return json(identity);
+  if(parts[1]==='notifications'){
+   if(parts.length===3&&parts[2]==='count'&&method==='GET')return json({unread:await unreadNotifications(db,who)});
+   if(parts.length===3&&parts[2]==='open'&&method==='POST'&&req.headers.get('origin')===url.origin)return json(await notificationPage(db,who,null,true));
+   if(parts.length===2&&method==='GET'){const raw=url.searchParams.get('before'),before=raw===null?null:Number(raw);if(before!==null&&(!Number.isSafeInteger(before)||before<=0))return reject(400,'Página inválida.');return json(await notificationPage(db,who,before));}
+   return reject(404,'Não encontrado.');
+  }
   if(parts[1]!=='lists')return reject(404,'Não encontrado.');
   if(parts.length===2&&method==='GET')return json((await st(summarySQL+' ORDER BY l.created_at DESC',who).all<ListSummary>()).results);
   if(parts.length===2&&method==='POST'){
@@ -110,7 +117,8 @@ export async function handleApi(req:Request,env:Env,identity:Identity):Promise<R
   if(parts[5]!=='items')return reject(404,'Não encontrado.');
   if(parts.length===6&&method==='POST'){
    const v=itemInput(await body(req));const itemId=crypto.randomUUID();
-   const result=await db.batch([st('INSERT INTO items(id,purchase_id,name,quantity,unit) SELECT ?,?,?,?,? WHERE '+activeGuard,itemId,pid,v.name,v.quantity,v.unit,pid,id,who),...sharedItemOutbox(db,id,pid,itemId,who)]);
+   const eventTime=Date.now();
+   const result=await db.batch([st('INSERT INTO items(id,purchase_id,name,quantity,unit) SELECT ?,?,?,?,? WHERE '+activeGuard,itemId,pid,v.name,v.quantity,v.unit,pid,id,who),...sharedItemOutbox(db,id,pid,itemId,who,eventTime),...sharedInboxOutbox(db,id,pid,itemId,identity,eventTime)]);
    if(!(result[0] as {meta?:{changes?:number}})?.meta?.changes)return fail(409,'A compra mudou. Atualize a lista e tente novamente.');
    return json({id:itemId},201);
   }

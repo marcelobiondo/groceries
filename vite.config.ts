@@ -12,6 +12,7 @@ export default defineConfig({resolve:{alias:{'~@ibm/plex':resolve('node_modules/
  sqlite.exec(readFileSync('migrations/0003_recurrence_purchase_totals.sql','utf8'));
  sqlite.exec(readFileSync('migrations/0004_web_push.sql','utf8'));
  sqlite.exec(readFileSync('migrations/0005_shared_item_push.sql','utf8'));
+ sqlite.exec(readFileSync('migrations/0006_notification_center.sql','utf8'));
  const env={DB:adapter(sqlite)};
  server.middlewares.use(async(req,res,next)=>{
   if(!req.url?.startsWith('/api/'))return next();

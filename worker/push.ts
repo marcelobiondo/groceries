@@ -1,5 +1,6 @@
 import {encryptNotification,vapidHeaders} from '@block65/webcrypto-web-push';
 import type {Database} from './api.ts';
+import {recordTestNotification} from './notifications.ts';
 
 export type PushOptions = { title:string; origin:string };
 export type Subscription = { endpoint:string; p256dh:string; auth:string; owner:string };
@@ -136,6 +137,7 @@ export async function handlePush(req:Request,db:Database,owner:string,options:Pu
    const status=await deliverPush(db,sub,await vapidKeys(db),testMessage(options),options,transport);
    if(isGone(status))return error('Inscrição expirada. Desative e ative novamente.',410);
    if(status<200||status>=300)return error('O serviço de notificações não aceitou o teste. Tente novamente.',502);
+   try{await recordTestNotification(db,owner,testMessage(options).body)}catch{console.warn('Unable to record push test notification')}
    return reply({sent:true});
   }catch(e){
    if(e instanceof PushSendError){

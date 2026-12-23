@@ -1,3 +1,4 @@
+import {publishSharedInbox,publishReviewInbox} from './notifications.ts';
 import {sendSharedItemNotifications} from './push-shared-items.ts';
 import {sendShoppingReminders} from './push-reminders.ts';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
@@ -19,9 +20,11 @@ export default {async fetch(req:Request,env:Env):Promise<Response>{
 },async scheduled(controller:{scheduledTime:number;cron:string},env:Env){
  const options={title:'Groceries',origin:'https://groceries.marcelobiondo.com.br'},now=new Date(controller.scheduledTime);
  if(controller.cron==='0 12 * * *'){
+  try{const recorded=await publishReviewInbox(env.DB,now);if(recorded)console.log('Review inbox entries',recorded)}catch{console.error('Review inbox publication failed')}
   const result=await sendShoppingReminders(env.DB,options,now);
   console.log('Shopping reminder dispatch',result);
  }else if(controller.cron==='* * * * *'){
+  try{const recorded=await publishSharedInbox(env.DB,now);if(recorded)console.log('Shared inbox entries',recorded)}catch{console.error('Shared inbox publication failed')}
   const result=await sendSharedItemNotifications(env.DB,options,env.PROFILE_NAMES,now);
   if(result.sent||result.failed||result.skipped)console.log('Shared item push dispatch',result);
  }

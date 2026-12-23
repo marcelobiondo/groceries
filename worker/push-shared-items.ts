@@ -2,8 +2,8 @@ import type {Database,Statement} from './api.ts';
 import {deliverPush,vapidKeys,type Subscription,type PushOptions} from './push.ts';
 import {displayNameFor} from './profile.ts';
 
-export const SHARED_PUSH_QUIET_MS=2*60_000;
-export const SHARED_PUSH_MAX_MS=5*60_000;
+import {SHARED_PUSH_QUIET_MS,SHARED_PUSH_MAX_MS} from './shared-notification-window.ts';
+export {SHARED_PUSH_QUIET_MS,SHARED_PUSH_MAX_MS} from './shared-notification-window.ts';
 const MAX_AGE_MS=60*60_000;
 const MAX_BATCHES_PER_RUN=6;
 

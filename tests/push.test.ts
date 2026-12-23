@@ -13,7 +13,7 @@ const origin='https://groceries.marcelobiondo.com.br',options={title:'Groceries'
 function fixture(){
  const sql=new DatabaseSync(':memory:');
  sql.exec('PRAGMA foreign_keys=ON');
- for(const f of ['0001_initial.sql','0004_web_push.sql','0005_shared_item_push.sql'])sql.exec(readFileSync(new URL('../migrations/'+f,import.meta.url),'utf8'));
+ for(const f of ['0001_initial.sql','0004_web_push.sql','0005_shared_item_push.sql','0006_notification_center.sql'])sql.exec(readFileSync(new URL('../migrations/'+f,import.meta.url),'utf8'));
  const ecdh=createECDH('prime256v1');ecdh.generateKeys();
  const auth=randomBytes(16);
  const endpoint='https://fcm.googleapis.com/fcm/send/example-'+crypto.randomUUID();
